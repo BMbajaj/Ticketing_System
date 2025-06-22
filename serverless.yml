@@ -1,0 +1,44 @@
+service: ticketing-system
+
+provider:
+  name: aws
+  runtime: python3.10
+  region: ap-south-1
+  environment:
+    MONGODB_URI: "${env:MONGODB_URI}"
+    DATABASE_NAME: "ticketing-local"
+    SECRET_KEY: ${env:SECRET_KEY}
+
+functions:
+  app:
+    handler: app/main.handler
+    events:
+      - http:
+          path: /{proxy+}
+          method: any
+          cors: true
+
+custom:
+  pythonRequirements:
+    dockerizePip: true
+    slim: true
+
+plugins:
+  - serverless-python-requirements
+
+package:
+  exclude:
+    - venv/**
+    - .venv/**
+    - __pycache__/**
+    - .pytest_cache/**
+    - .git/**
+    - tests/**
+    - "*.log"
+    - "*.csv"
+    - "*.png"
+    - "*.jpg"
+    - "*.jpeg"
+    - "*.mp4"
+    - "*.zip"
+    - frontend/**
