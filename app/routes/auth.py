@@ -9,7 +9,7 @@ from passlib.context import CryptContext
 from pydantic import EmailStr
 
 from app.models import User, UserCreate, UserInDB, Token, TokenData, UserRole
-from app.database import get_user_by_email, get_user, create_user
+from app.database import get_user_by_email, get_user, create_user, subscribe_user_to_sns
 
 import logging
 logger = logging.getLogger(__name__)
@@ -114,7 +114,10 @@ async def register_user(user: UserCreate):
         if not created_user:
             logger.error("create_user returned None")
             raise HTTPException(status_code=500, detail="Failed to create user")
+        
+        subscribe_user_to_sns(user.email)
         return created_user
+    
     except Exception as e:
         logger.exception(f"Unexpected error in register_user: {e}")
         raise HTTPException(status_code=500, detail=f"Internal server error: {str(e)}")

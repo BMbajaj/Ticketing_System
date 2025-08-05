@@ -1,3 +1,6 @@
+# "org" ensures this Service is used with the correct Serverless Framework Access Key.
+# export TICKETING_API_URL="https://pe6c3gd45h.execute-api.ap-south-1.amazonaws.com/dev" for setup
+org: mfilterit0ticketing
 service: ticketing-system
 
 provider:
@@ -8,6 +11,17 @@ provider:
     MONGODB_URI: "${env:MONGODB_URI}"
     DATABASE_NAME: "ticketing-local"
     SECRET_KEY: ${env:SECRET_KEY}
+    SNS_TOPIC_ARN:
+      Ref: TicketUpdatesSNSTopic
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - sns:Publish
+            - sns:Subscribe
+          Resource:
+            - arn:aws:sns:ap-south-1:*:ticket-updates-topic
 
 functions:
   app:
@@ -17,6 +31,21 @@ functions:
           path: /{proxy+}
           method: any
           cors: true
+          
+  slaChecker:
+    handler: app/sla_cron.lambda_handler
+    description: "Function to check SLA and send alerts"
+    events:
+      - schedule:
+          rate: rate(15 minutes)  
+          enabled: true
+
+resources:
+  Resources:
+    TicketUpdatesSNSTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: ticket-updates-topic
 
 custom:
   pythonRequirements:

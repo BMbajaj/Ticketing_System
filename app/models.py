@@ -4,7 +4,6 @@ from datetime import datetime
 from pydantic import BaseModel, Field, EmailStr, validator
 from bson import ObjectId
 
-# Function to convert ObjectId to string
 def convert_object_id(id):
     if isinstance(id, ObjectId):
         return str(id)
@@ -12,7 +11,6 @@ def convert_object_id(id):
         return str(ObjectId(id))
     raise ValueError("Invalid ObjectId")
 
-# Simple string type with ObjectId validation
 PydanticObjectId = str
 
 class TicketStatus(str, Enum):
@@ -52,14 +50,9 @@ class TicketBase(BaseModel):
     status: TicketStatus = TicketStatus.OPEN
     priority: TicketPriority = TicketPriority.MEDIUM
     category: str
-    deadline: Optional[datetime] = None
-    project: Optional[str] = None
-    team: Optional[str] = None
-    tags: Optional[List[str]] = Field(default_factory=list)
 
-    
 class TicketCreate(TicketBase):
-    pass
+    sla_hours: Optional[float] = 24  # Default to 24 if not provided
 
 class Ticket(TicketBase):
     id: str = Field(default_factory=lambda: str(ObjectId()), alias="_id")
@@ -68,6 +61,10 @@ class Ticket(TicketBase):
     updated_at: datetime = Field(default_factory=datetime.utcnow)
     assigned_to: Optional[str] = None
     comments: List[Comment] = []
+    sla_due_at: Optional[datetime] = None
+    sla_status: Optional[str] = "ok"
+    sla_type: Optional[str] = None
+    sla_hours: Optional[float] = 24
 
     class Config:
         populate_by_name = True
@@ -82,7 +79,8 @@ class TicketUpdate(BaseModel):
     priority: Optional[TicketPriority] = None
     category: Optional[str] = None
     assigned_to: Optional[str] = None
-    
+    sla_hours: Optional[float] = None
+
 class CommentCreate(BaseModel):
     content: str
     is_internal: bool = False
@@ -90,10 +88,10 @@ class CommentCreate(BaseModel):
 class UserBase(BaseModel):
     email: EmailStr
     name: str
-    
+
 class UserCreate(UserBase):
     password: str
-    
+
     @validator('password')
     def password_strength(cls, v):
         if len(v) < 8:

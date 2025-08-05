@@ -5,6 +5,11 @@ from bson import ObjectId
 import logging
 from typing import Dict, List, Any
 from datetime import datetime
+import boto3
+import traceback
+
+SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN")
+AWS_REGION = os.getenv("AWS_REGION", "ap-south-1")
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +19,50 @@ DATABASE_NAME = os.getenv("DATABASE_NAME", "ticketing-local")
 
 client = None
 db = None
+
+def subscribe_user_to_sns(email):
+    print("SNS_TOPIC_ARN:", SNS_TOPIC_ARN)
+    if not SNS_TOPIC_ARN:
+        logger.warning("SNS_TOPIC_ARN not set, skipping SNS subscription.")
+        return
+    try:
+        sns_client = boto3.client("sns", region_name=AWS_REGION)
+        response = sns_client.subscribe(
+            TopicArn=SNS_TOPIC_ARN,
+            Protocol="email",
+            Endpoint=email,
+            ReturnSubscriptionArn=True
+        )
+        logger.info(f"Subscription request sent for {email}: {response}")
+        print(f"Subscription response: {response}")
+    except Exception as e:
+        logger.error(f"Failed to subscribe {email} to SNS: {e}")
+        print("SNS subscribe error:", e)
+        print(traceback.format_exc())
+
+def send_ticket_update_email(email, subject, message):
+    if not SNS_TOPIC_ARN:
+        logger.warning("SNS_TOPIC_ARN not set, skipping notification.")
+        return
+    try:
+        sns_client = boto3.client("sns", region_name=AWS_REGION)
+        sns_client.publish(
+            TopicArn=SNS_TOPIC_ARN,
+            Message=message,
+            Subject=subject,
+            MessageAttributes={
+                "email": {
+                    "DataType": "String",
+                    "StringValue": email
+                }
+            }
+        )
+        logger.info(f"Sent SNS notification to {email}")
+    except Exception as e:
+        logger.error(f"Failed to send SNS notification: {e}")
+        logger.error(traceback.format_exc())  
+        print(traceback.format_exc())
+
 
 def fix_mongo_id(document):
     """Convert _id in a MongoDB document to string."""
@@ -65,23 +114,14 @@ async def get_ticket(ticket_id: str) -> Dict:
         logger.error(f"Error finding ticket by ID: {e}")
         return None
 
-async def create_ticket(ticket_data):
-    # Parse deadline if provided as string
-    if "deadline" in ticket_data and ticket_data["deadline"]:
-        try:
-            ticket_data["deadline"] = datetime.fromisoformat(ticket_data["deadline"])
-        except Exception:
-            ticket_data["deadline"] = None
-    else:
-        ticket_data["deadline"] = None
-
-    ticket_data.setdefault("project", None)
-    ticket_data.setdefault("team", None)
-    ticket_data.setdefault("tags", [])
-    ticket_data["created_at"] = datetime.utcnow()
-    result = await db.tickets.insert_one(ticket_data)
-    ticket_data["_id"] = result.inserted_id
-    return ticket_data
+async def create_ticket(ticket_data: Dict) -> Dict:
+    try:
+        result = await db.tickets.insert_one(ticket_data)
+        ticket = await db.tickets.find_one({"_id": result.inserted_id})
+        return fix_mongo_id(ticket)
+    except Exception as e:
+        logger.error(f"Error creating ticket: {e}")
+        return None
 
 async def update_ticket(ticket_id: str, ticket_data: Dict) -> Dict:
     try:

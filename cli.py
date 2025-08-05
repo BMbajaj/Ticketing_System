@@ -7,7 +7,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
 from rich import print as rprint
-from app.models import TicketBase
+
 # Initialize typer app
 app = typer.Typer(help="Ticketing System CLI")
 console = Console()
@@ -41,8 +41,8 @@ def get_headers():
 def register_user(
     email: str = typer.Option(..., prompt=True),
     name: str = typer.Option(..., prompt=True),
-    password: str = typer.Option(..., prompt=True, hide_input=True),
-    confirm_password: str = typer.Option(..., prompt=True, hide_input=True)
+    password: str = typer.Option(..., prompt=True, hide_input=False),
+    confirm_password: str = typer.Option(..., prompt=True, hide_input=False)
 ):
     """Register a new user account"""
     if password != confirm_password:
@@ -80,7 +80,7 @@ def register_user(
 
 @app.command("login")
 def login(email: str = typer.Option(..., prompt=True),
-          password: str = typer.Option(..., prompt=True, hide_input=True)):
+          password: str = typer.Option(..., prompt=True, hide_input=False)):
     """Log in to the ticketing system"""
     try:
         response = requests.post(
@@ -93,6 +93,8 @@ def login(email: str = typer.Option(..., prompt=True),
     except requests.exceptions.RequestException as e:
         typer.echo(f"Login failed: {e}")
         raise typer.Exit(1)
+
+from datetime import datetime
 
 @app.command("tickets")
 def list_tickets(
@@ -119,21 +121,37 @@ def list_tickets(
         
         tickets = response.json()
         
-        # Create a table for display
         table = Table(title="Tickets")
         table.add_column("ID", style="dim")
         table.add_column("Title")
         table.add_column("Status", style="bold")
         table.add_column("Priority")
         table.add_column("Category")
-        
+        table.add_column("Created At")
+        table.add_column("SLA Hours", justify="right")
+        table.add_column("SLA Status", style="bold")
+
         for ticket in tickets:
+            created_at_raw = ticket.get("created_at", "")
+            # Parse and format the datetime
+            try:
+                if isinstance(created_at_raw, str):
+                    created_at_dt = datetime.fromisoformat(created_at_raw.replace("Z", "+00:00"))
+                    created_at = created_at_dt.strftime("%Y-%m-%d %H:%M")
+                else:
+                    created_at = str(created_at_raw)
+            except Exception:
+                created_at = str(created_at_raw)
+
             table.add_row(
-                ticket["_id"],
-                ticket["title"],
-                ticket["status"],
-                ticket["priority"],
-                ticket["category"]
+                ticket.get("_id", ""),
+                ticket.get("title", ""),
+                ticket.get("status", ""),
+                ticket.get("priority", ""),
+                ticket.get("category", ""),
+                created_at,
+                str(ticket.get("sla_hours", "")),
+                ticket.get("sla_status", "")
             )
         
         console.print(table)
@@ -141,6 +159,7 @@ def list_tickets(
     except requests.exceptions.RequestException as e:
         typer.echo(f"Error: {e}")
         raise typer.Exit(1)
+
 
 @app.command("ticket")
 def get_ticket(ticket_id: str):
@@ -186,44 +205,36 @@ def get_ticket(ticket_id: str):
     except requests.exceptions.RequestException as e:
         typer.echo(f"Error: {e}")
         raise typer.Exit(1)
+
 @app.command("create-ticket")
 def create_ticket(
     title: str = typer.Option(..., prompt=True),
     description: str = typer.Option(..., prompt=True),
-    priority: str = typer.Option(..., prompt="Priority [medium]", help="Priority (default: medium)"),
     category: str = typer.Option(..., prompt=True),
-    deadline: Optional[str] = typer.Option(None, help="Deadline in YYYY-MM-DD format (optional)"),
-    project: Optional[str] = typer.Option(None, help="Project name (optional)"),
-    team: Optional[str] = typer.Option(None,  help="Team name (optional)"),
-    tags: Optional[str] = typer.Option(None, help="Comma-separated tags (optional)"),
+    priority: str = typer.Option("medium", prompt=True),
+    sla_hours: float = typer.Option(24, prompt="SLA hours (deadline)", help="SLA hours for this ticket")
 ):
     """Create a new ticket"""
     try:
         data = {
             "title": title,
             "description": description,
-            "priority": priority,
             "category": category,
-            "deadline": deadline,
-            "project": project,
-            "team": team,
-            "tags": [tag.strip() for tag in tags.split(",")] if tags else [],
+            "priority": priority,
+            "sla_hours": sla_hours
         }
-
         response = requests.post(
             f"{API_URL}/tickets/",
             json=data,
             headers=get_headers()
         )
         response.raise_for_status()
-
         ticket = response.json()
-        typer.echo(f"Ticket created successfully with ID: {ticket.get('_id', ticket)}")
-
+        typer.echo(f"Ticket created successfully with ID: {ticket['_id']}")
     except requests.exceptions.RequestException as e:
         typer.echo(f"Error: {e}")
         raise typer.Exit(1)
-    
+
 @app.command("add-comment")
 def add_comment(
     ticket_id: str,
@@ -257,7 +268,8 @@ def update_ticket(
     description: Optional[str] = None,
     status: Optional[str] = None,
     priority: Optional[str] = None,
-    category: Optional[str] = None
+    category: Optional[str] = None,
+    sla_hours: Optional[float] = typer.Option(None, help="Update SLA hours for this ticket")
 ):
     """Update a ticket"""
     try:
@@ -272,24 +284,25 @@ def update_ticket(
             data["priority"] = priority
         if category:
             data["category"] = category
-            
+        if sla_hours is not None:
+            data["sla_hours"] = sla_hours
+
         if not data:
             typer.echo("No updates specified")
             return
-            
+
         response = requests.put(
             f"{API_URL}/tickets/{ticket_id}",
             json=data,
             headers=get_headers()
         )
         response.raise_for_status()
-        
-        typer.echo("Ticket updated successfully")
-        
-    except requests.exceptions.RequestException as e:
-        typer.echo(f"Error: {e}")
-        raise typer.Exit(1)
 
+        typer.echo("Ticket updated successfully")
+
+    except requests.exceptions.RequestException as e:
+        typer.echo(f"Error: {e}")       
+        raise typer.Exit(1)
 
 @app.command("delete-ticket")
 def delete_ticket(ticket_id: str):
