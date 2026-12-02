@@ -1,2 +1,22 @@
 frontend/
 
+# Secrets — never commit these
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+
+# Serverless build artifacts
+.serverless/
+
+# Node
+node_modules/
